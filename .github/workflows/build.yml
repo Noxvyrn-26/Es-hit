@@ -1,0 +1,23 @@
+name: Build plugin
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Siapkan Rust nightly
+        run: rustup toolchain install nightly --profile minimal --component rust-src
+      - name: Pasang cargo-mhgu-forge
+        run: cargo install cargo-mhgu-forge --locked
+      - name: Buat proyek plugin
+        run: cargo forge new es_hit_probe
+      - name: Salin kode
+        run: cp lib.rs es_hit_probe/src/lib.rs
+      - name: Build
+        run: cd es_hit_probe && cargo forge build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: es_hit_probe
+          path: es_hit_probe/es_hit_probe.nro
