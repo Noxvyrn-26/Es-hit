@@ -1,7 +1,9 @@
 #![no_std]
 
 use core::sync::atomic::{AtomicU32, Ordering};
+use forge::imgui::{DrawList, color, get_io};
 use forge::log::prelude::*;
+use forge::sys::imgui::ImVec2;
 
 // Offset fungsi tabrakan (collision) pada MHGU 1.4.0, relatif terhadap awal main.
 const OFS_COLLISION: usize = 0x170968;
@@ -34,7 +36,7 @@ fn hit_probe(
     a9: u32,
 ) -> u32 {
     let n = HITS.fetch_add(1, Ordering::Relaxed) + 1;
-    if n <= 20 || n % 200 == 0 {
+    if n <= 5 || n % 500 == 0 {
         info!("[EsHit] tabrakan #{} hit={:#x} monster={:#x} pos={:#x}", n, a1, a2, a3);
     }
     original!(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
@@ -63,8 +65,38 @@ fn install() {
     info!("[EsHit] hook tabrakan dipasang");
 }
 
+// Lama efek (detik) dan arah 16 serpihan (cos, sin) tiap 22,5 derajat.
+const DURASI: f32 = 0.45;
+const ARAH: [(f32, f32); 16] = [
+    (1.0, 0.0),
+    (0.9239, 0.3827),
+    (0.7071, 0.7071),
+    (0.3827, 0.9239),
+    (0.0, 1.0),
+    (-0.3827, 0.9239),
+    (-0.7071, 0.7071),
+    (-0.9239, 0.3827),
+    (-1.0, 0.0),
+    (-0.9239, -0.3827),
+    (-0.7071, -0.7071),
+    (-0.3827, -0.9239),
+    (0.0, -1.0),
+    (0.3827, -0.9239),
+    (0.7071, -0.7071),
+    (0.9239, -0.3827),
+];
+// Jarak lontar dan panjang tiap serpihan (dalam piksel pada layar setinggi 1080).
+const LONTAR: [f32; 16] = [
+    210.0, 150.0, 240.0, 160.0, 200.0, 150.0, 230.0, 170.0, 215.0, 145.0, 235.0, 165.0, 205.0, 155.0, 245.0, 175.0,
+];
+const PANJANG: [f32; 16] = [
+    70.0, 48.0, 78.0, 52.0, 66.0, 46.0, 74.0, 54.0, 68.0, 44.0, 80.0, 50.0, 64.0, 49.0, 76.0, 56.0,
+];
+
 struct EsHitProbe {
     frames: u32,
+    seen: u32,
+    age: f32,
 }
 
 #[forge::plugin]
@@ -73,14 +105,73 @@ impl forge::Plugin for EsHitProbe {
 
     fn new() -> Self {
         info!("[EsHit] plugin berhasil dimuat");
-        Self { frames: 0 }
+        Self { frames: 0, seen: 0, age: 10.0 }
     }
 
-    fn on_update(&mut self, _dt: f32) {
+    fn on_update(&mut self, dt: f32) {
         self.frames += 1;
         // Dipasang pada update pertama supaya berada di luar hook plugin lain.
         if self.frames == 1 {
             install();
+        }
+        let dt = if dt > 0.0 && dt < 0.25 { dt } else { 1.0 / 30.0 };
+        if self.age < 10.0 {
+            self.age += dt;
+        }
+        let n = HITS.load(Ordering::Relaxed);
+        if n != self.seen {
+            self.seen = n;
+            // Mulai efek baru hanya jika efek sebelumnya sudah hampir selesai.
+            if self.age > 0.12 {
+                self.age = 0.0;
+            }
+        }
+    }
+
+    fn on_imgui_free_render(&mut self) {
+        if self.age >= DURASI {
+            return;
+        }
+        let io = get_io();
+        let (w, h) = (io.DisplaySize.x, io.DisplaySize.y);
+        if !(w > 0.0 && h > 0.0) {
+            return;
+        }
+        let u = self.age / DURASI;
+        let pudar = 1.0 - u;
+        let s = h / 1080.0;
+        let (cx, cy) = (w * 0.5, h * 0.5);
+        let dl = DrawList::foreground();
+
+        dl.add_circle(
+            ImVec2::new(cx, cy),
+            (30.0 + 170.0 * u) * s,
+            color(190, 235, 255, (120.0 * pudar) as u8),
+            48,
+            3.0 * s,
+        );
+        dl.add_circle_filled(
+            ImVec2::new(cx, cy),
+            26.0 * pudar * s,
+            color(235, 250, 255, (200.0 * pudar) as u8),
+            24,
+        );
+        for i in 0..16 {
+            let (dx, dy) = ARAH[i];
+            let r = (24.0 + LONTAR[i] * u) * s;
+            let l = PANJANG[i] * s * (1.0 - 0.5 * u);
+            let hw = 7.0 * s;
+            let (bx, by) = (cx + dx * r, cy + dy * r);
+            let (tx, ty) = (cx + dx * (r + l), cy + dy * (r + l));
+            let (px, py) = (-dy * hw, dx * hw);
+            let a = (235.0 * pudar) as u8;
+            let c = if i % 2 == 0 { color(200, 238, 255, a) } else { color(120, 200, 255, a) };
+            dl.add_triangle_filled(
+                ImVec2::new(tx, ty),
+                ImVec2::new(bx + px, by + py),
+                ImVec2::new(bx - px, by - py),
+                c,
+            );
         }
     }
 }
