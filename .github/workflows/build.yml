@@ -7,6 +7,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Pasang linker ARM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi
+          arm-none-eabi-gcc --version
       - name: Siapkan Rust nightly
         run: rustup toolchain install nightly --profile minimal --component rust-src
       - name: Pasang cargo-mhgu-forge
@@ -17,6 +22,7 @@ jobs:
         run: |
           sed -i 's/^mhgu-forge = "\(.*\)"/mhgu-forge = { version = "\1", features = ["imgui"] }/' es_hit_probe/Cargo.toml
           cat es_hit_probe/Cargo.toml
+          grep -q imgui es_hit_probe/Cargo.toml
       - name: Salin kode
         run: cp lib.rs es_hit_probe/src/lib.rs
       - name: Build
