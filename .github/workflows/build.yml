@@ -7,14 +7,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Pasang compiler ARM
-        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi
       - name: Siapkan Rust nightly
         run: rustup toolchain install nightly --profile minimal --component rust-src
       - name: Pasang cargo-mhgu-forge
         run: cargo install cargo-mhgu-forge --locked
       - name: Buat proyek plugin
         run: cargo forge new es_hit_probe
+      - name: Aktifkan fitur imgui
+        run: |
+          sed -i 's/^mhgu-forge = "\(.*\)"/mhgu-forge = { version = "\1", features = ["imgui"] }/' es_hit_probe/Cargo.toml
+          cat es_hit_probe/Cargo.toml
       - name: Salin kode
         run: cp lib.rs es_hit_probe/src/lib.rs
       - name: Build
